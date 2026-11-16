@@ -3,7 +3,7 @@
 ## Startup and Launch
 
 **App must be started from repo root.**
-CWD must be the repo root — paths like `src/config.yaml` and `assets/` are resolved relative to it. Always use `start.bat` or `uv run python run.py` from the repo root. Do not `cd src && python main.py`.
+CWD must be the repo root — paths like `src/config.yaml` and `assets/` are resolved relative to it. Always use `start.bat` or `uv run --extra local python run.py` from the repo root. Do not `cd src && python main.py`.
 
 **Do not install `torch` in the main venv.**
 `ctranslate2` imports `torch` when it is present, adding ~10 s to startup even though the app never uses it directly. If startup is slow, run:
@@ -15,6 +15,8 @@ uv pip uninstall torch torchvision torchaudio
 The training sub-project (`training/`) has its own venv with `torch+cu128` — keep them separate.
 
 **After changing dependencies, sync the venv manually.**
+Log says `Neither Faster Whisper nor Vosk installed in this venv, defaulting to API mode`? A plain `uv sync` / `uv run` (without `--extra local`) uninstalled the local engine — `model_path` is then ignored. Fix below.
+
 `start.bat` runs the venv Python directly and does not call `uv sync`. After editing `pyproject.toml` or `uv.lock`, run:
 
 ```powershell
@@ -24,7 +26,7 @@ uv sync --extra local
 ## GPU and CUDA
 
 **cuBLAS / cuDNN not found.**
-The `ctranslate2` wheel ships and loads its own cuBLAS/cuDNN. If those are missing, `run.py` prepends the newest CUDA 12.x toolkit `bin` (or `site-packages/nvidia/{cuda_runtime,cublas,cudnn}/bin`) to `PATH` and `CUDA_PATH`. Launching `src/main.py` directly skips this — use `start.bat` or `uv run python run.py`.
+The `ctranslate2` wheel ships and loads its own cuBLAS/cuDNN. If those are missing, `run.py` prepends the newest CUDA 12.x toolkit `bin` (or `site-packages/nvidia/{cuda_runtime,cublas,cudnn}/bin`) to `PATH` and `CUDA_PATH`. Launching `src/main.py` directly skips this — use `start.bat` or `uv run --extra local python run.py`.
 
 ## Microphone / Recording
 

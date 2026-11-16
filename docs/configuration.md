@@ -48,7 +48,7 @@ Active when `use_api: false`. Uses `faster-whisper` (default) or `vosk`.
 | `compute_type` | str | `default` | `default`, `float32`, `float16`, `int8` | Precision for inference. `float16` suits most GPUs. `int8` forces CPU regardless of `device`. |
 | `condition_on_previous_text` | bool | `true` | — | Feed previous transcription as context into the next request. |
 | `vad_filter` | bool | `false` | — | Strip silence with faster-whisper's built-in VAD before transcribing. |
-| `model_path` | str | `null` | — | Absolute path to a CTranslate2 model directory. Overrides `model`. Use for fine-tuned exports — see [training/README.md](../training/README.md). |
+| `model_path` | str | `null` | — | Absolute path to a CTranslate2 model directory. Overrides `model` (Vosk included). Settings → Browse picks the folder (must contain `model.bin`). Use for fine-tuned exports — see [training/README.md](../training/README.md). |
 
 ---
 

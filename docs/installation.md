@@ -42,7 +42,7 @@ After changing dependencies, re-run `uv sync --extra local` manually — `start.
 **Option B — command line**
 
 ```
-uv run python run.py
+uv run --extra local python run.py
 ```
 
 The working directory **must** be the repo root. Paths like `src/config.yaml` and `assets/` are resolved relative to the current directory.

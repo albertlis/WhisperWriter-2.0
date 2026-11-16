@@ -99,13 +99,15 @@ def get_optimal_device():
 def create_local_model():
     """Create a local model using Whisper."""
     if not HAS_FASTER_WHISPER and not HAS_VOSK:
-        ConfigManager.console_print("Neither Faster Whisper nor Vosk available, defaulting to API mode")
+        ConfigManager.console_print("Neither Faster Whisper nor Vosk installed in this venv, defaulting to API mode. "
+                                    "Fix: uv sync --extra local")
         return None
-        
+
     local_model_options = ConfigManager.get_config_section('model_options')['local']
     model_name = local_model_options['model']
-    
-    if is_vosk_model(model_name):
+
+    # model_path always means a faster-whisper export; it overrides the dropdown, Vosk included
+    if is_vosk_model(model_name) and not local_model_options.get('model_path'):
         if not HAS_VOSK:
             ConfigManager.console_print("Vosk not available, defaulting to API mode")
             return None

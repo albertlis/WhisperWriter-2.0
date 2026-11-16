@@ -57,9 +57,14 @@ def check_bundled_cuda():
     nvidia_base_path = venv_base / 'Lib' / 'site-packages' / 'nvidia'
     ct2_path = venv_base / 'Lib' / 'site-packages' / 'ctranslate2'
 
-    if not nvidia_base_path.exists() and (ct2_path / 'cudnn64_9.dll').exists():
-        # ponytail: ctranslate2 wheel ships and loads its own cuBLAS/cuDNN, no PATH needed
-        print(f'Using CUDA bundled with ctranslate2 from: {ct2_path}')
+    cublas_bin = nvidia_base_path / 'cublas' / 'bin'
+    if (ct2_path / 'cudnn64_9.dll').exists():
+        # ctranslate2 wheel ships cuDNN only; cuBLAS comes from the nvidia-cublas-cu12 wheel
+        if not (cublas_bin / 'cublas64_12.dll').exists():
+            print('cublas64_12.dll missing - GPU transcription will fail. Fix: uv sync --extra local')
+            return
+        os.environ['PATH'] = os.pathsep.join([str(cublas_bin), os.environ.get('PATH', '')])
+        print(f'Using cuDNN from ctranslate2 + cuBLAS from: {cublas_bin}')
         return
 
     if not nvidia_base_path.exists():

@@ -63,7 +63,7 @@ model_options:
     model:
       value: base
       type: str
-      description: "The model to use for transcription. The larger models provide better accuracy but are slower."
+      description: "Model downloaded automatically on first use. Larger = more accurate but slower. Ignored when Model path is set."
       options:
         - base
         - base.en
@@ -113,7 +113,7 @@ model_options:
     model_path:
       value: null
       type: str
-      description: "The path to the local Whisper model. If not specified, the default model will be downloaded."
+      description: "Folder with a CTranslate2 Whisper export (contains model.bin), e.g. a fine-tuned model from training/. When set, the Model dropdown above is ignored. Empty = download the model selected above."
 
 # Configuration options for activation and recording
 recording_options:

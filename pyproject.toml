@@ -55,6 +55,8 @@ local = [
     "faster-whisper>=1.1.1",
     "ctranslate2>=4.6.0",
     "vosk>=0.3.45",
+    # The ctranslate2 Windows wheel bundles cuDNN only, not cuBLAS (measured: no cublas64_12.dll)
+    "nvidia-cublas-cu12; sys_platform == 'win32'",
 ]
 
 [dependency-groups]

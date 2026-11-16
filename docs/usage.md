@@ -2,7 +2,7 @@
 
 ## Starting the app
 
-Launch via `start.bat` (double-click) or `uv run python run.py` from the repo root. Startup takes ~6 s on first load.
+Launch via `start.bat` (double-click) or `uv run --extra local python run.py` from the repo root. Startup takes ~6 s on first load.
 
 WhisperWriter runs entirely from the **system tray** — there is no main window. Right-click the tray icon for:
 

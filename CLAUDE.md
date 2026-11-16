@@ -5,8 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Running the App
 
 ```
-uv run python run.py
+uv run --extra local python run.py
 ```
+
+**Never plain `uv run`/`uv sync` in the main venv** — uv has no default-extras setting, so without `--extra local` it uninstalls `faster-whisper`/`ctranslate2` and the app silently falls back to API mode (`model_path` ignored).
 
 Or double-click `start.bat`. CWD **must** be `D:\Tools\ww-llm` (not `src/`) — paths like `src/config.yaml` and `assets/` are relative to project root.
 

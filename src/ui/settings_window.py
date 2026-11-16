@@ -43,6 +43,7 @@ class SettingsWindow(BaseWindow):
     def __init__(self):
         """Initialize the settings window."""
         super().__init__('Settings', 800, 800)  # Reduced height from 1050 to 800
+        self._local_model_combo = None  # set in add_setting_widget, greyed out by model_path
         self.schema = ConfigManager.get_schema()
         self.llm_processor = None  # Initialize to None
         self.model_combo = None
@@ -206,7 +207,9 @@ class SettingsWindow(BaseWindow):
             layout.addWidget(desc_label)
 
         label.setObjectName(label_name)
-        
+        if category == 'model_options' and sub_category == 'local' and key == 'model':
+            self._local_model_combo = widget
+
         if isinstance(widget, QWidget):
             widget.setObjectName(widget_name)
         else:
@@ -245,6 +248,28 @@ class SettingsWindow(BaseWindow):
             layout.addWidget(file_edit)
             layout.addWidget(browse_button)
             
+            return container
+
+        if category == 'model_options' and key == 'model_path':
+            container = QWidget()
+            layout = QHBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+
+            path_edit = QLineEdit(current_value or '')
+            path_edit.setPlaceholderText("Empty = download the model selected above")
+            browse_button = QPushButton('Browse')
+            browse_button.clicked.connect(lambda: self.browse_model_path(path_edit))
+
+            layout.addWidget(path_edit)
+            layout.addWidget(browse_button)
+
+            # A set path overrides the model dropdown, so grey it out
+            def sync_model_combo(text):
+                combo = getattr(self, '_local_model_combo', None)
+                if combo:
+                    combo.setEnabled(not text.strip())
+            path_edit.textChanged.connect(sync_model_combo)
+            sync_model_combo(path_edit.text())
             return container
 
         # Special handling for sound device selection
@@ -380,9 +405,16 @@ class SettingsWindow(BaseWindow):
         return meta['value'] if value is None else value
 
     def browse_model_path(self, widget):
-        file_path, _ = QFileDialog.getOpenFileName(self, "Select Whisper Model File", "", "Model Files (*.bin);;All Files (*)")
-        if file_path:
-            widget.setText(file_path)
+        # faster-whisper loads a CTranslate2 *directory* (model.bin + config.json), not a file
+        start = widget.text() or os.path.abspath('assets')
+        dir_path = QFileDialog.getExistingDirectory(self, "Select model folder (contains model.bin)", start)
+        if not dir_path:
+            return
+        if not os.path.isfile(os.path.join(dir_path, 'model.bin')):
+            QMessageBox.warning(self, "Not a model folder",
+                                f"No model.bin in:\n{dir_path}\n\nPick the CTranslate2 export folder.")
+            return
+        widget.setText(dir_path)
 
     def save_settings(self):
         """Save the settings to the config file and keyring."""
@@ -430,6 +462,11 @@ class SettingsWindow(BaseWindow):
                 ConfigManager.set_config_value(value, category, sub_category, key)
             else:
                 ConfigManager.set_config_value(value, category, key)
+            return
+
+        # Container widget, but a plain local-model value, not a *_file_path pair
+        if key == 'model_path':
+            ConfigManager.set_config_value(self.get_widget_value_typed(widget, 'str'), category, sub_category, key)
             return
 
         if isinstance(widget, QWidget) and widget.layout():
