@@ -7,7 +7,7 @@ import sounddevice as sd
 import webrtcvad
 from PyQt6.QtCore import QThread, QMutex, pyqtSignal
 from collections import deque
-from threading import Event
+from threading import Event, Thread
 
 from transcription import transcribe
 from utils import ConfigManager
@@ -48,6 +48,9 @@ class ResultThread(QThread):
         self.is_transcribing: bool = False
         # Kept for the training-data recorder — read by main.on_transcription_complete
         self.last_audio: np.ndarray | None = None
+        # t0 of the current run() (hotkey moment); media pause thread of the current recording
+        self._t0: float = 0.0
+        self._pause_thread: Thread | None = None
 
     def stop_recording(self) -> None:
         """Stop the current recording session."""
@@ -67,14 +70,11 @@ class ResultThread(QThread):
     def run(self) -> None:
         """Main execution method for the thread."""
         try:
+            self._t0 = time.time()
             if not self.is_running:
                 return
 
-            # Only control media if the setting is enabled
-            if ConfigManager.get_config_value('misc', 'pause_media_during_recording'):
-                self.media_controller.pause_media()
-                self.media_controller.was_playing = True
-
+            # Media pause is started by _record_audio, after the mic stream is open
             self.mutex.lock()
             self.is_recording = True
             self.mutex.unlock()
@@ -99,7 +99,7 @@ class ResultThread(QThread):
             end_time = time.time()
 
             transcription_time = end_time - start_time
-            ConfigManager.console_print(f'Transcription completed in {transcription_time:.2f} seconds. Post-processed line: {result}')
+            ConfigManager.console_print(f'Transcription completed in {transcription_time:.2f} seconds. ASR line: {result}')
 
             if not self.is_running:
                 return
@@ -111,10 +111,6 @@ class ResultThread(QThread):
             self.is_transcribing = False
             self.last_audio_time = time.time()
 
-            # Only resume media if the setting is enabled
-            if ConfigManager.get_config_value('misc', 'pause_media_during_recording'):
-                self.media_controller.resume_media()
-
         except Exception as e:
             ConfigManager.console_print(f"Error in ResultThread: {str(e)}")
             traceback.print_exc()
@@ -122,6 +118,32 @@ class ResultThread(QThread):
             self.resultSignal.emit('')
         finally:
             self.is_transcribing = False  # Ensure flag is reset
+            # Pause thread must settle first; resume on EVERY exit path (discard, error, early return).
+            # resume_media() is a no-op when nothing was paused.
+            self._join_pause_media()
+            if ConfigManager.get_config_value('misc', 'pause_media_during_recording'):
+                try:
+                    self.media_controller.resume_media()
+                except Exception as e:
+                    ConfigManager.console_print(f"Error resuming media: {str(e)}")
+
+    def _pause_media_worker(self) -> None:
+        """Pause media off the mic-open path. Exceptions are printed, not lost."""
+        try:
+            self.media_controller.pause_media()
+        except Exception as e:
+            ConfigManager.console_print(f"Error pausing media: {str(e)}")
+            traceback.print_exc()
+
+    def _join_pause_media(self) -> None:
+        """Wait up to 2 s for the pause thread so media state is settled before resume/cleanup."""
+        thread = self._pause_thread
+        if thread is None:
+            return
+        thread.join(timeout=2.0)
+        if thread.is_alive():
+            ConfigManager.console_print('Media pause thread still running after 2 s; resume may use stale state.')
+        self._pause_thread = None
 
     def _record_audio(self) -> np.ndarray | None:
         recording_options = ConfigManager.get_config_section('recording_options') or {}
@@ -161,6 +183,11 @@ class ResultThread(QThread):
             # UI-only: 'recording' once the device delivers a non-zero frame (BT sends pure
             # zeros while switching to HFP) or after 1 s. Frames are recorded either way.
             self.statusSignal.emit('warming_up', self.use_llm)
+            # Only control media if the setting is enabled. Started after the stream is open
+            # so the mic is never delayed by the COM session enumeration + key press.
+            if ConfigManager.get_config_value('misc', 'pause_media_during_recording'):
+                self._pause_thread = Thread(target=self._pause_media_worker, name='pause-media', daemon=True)
+                self._pause_thread.start()
             mic_ready = False
             opened_at = time.time()
             # Prepend silence so Whisper doesn't clip the first word
@@ -180,7 +207,7 @@ class ResultThread(QThread):
                 if not mic_ready and (frame.any() or time.time() - opened_at >= 1.0):
                     mic_ready = True
                     self.statusSignal.emit('recording', self.use_llm)
-                    ConfigManager.console_print(f'Recording... (mic ready after {time.time() - opened_at:.2f}s)')
+                    ConfigManager.console_print(f'Recording... (mic ready after {time.time() - self._t0:.2f}s from hotkey)')
                 self.levelSignal.emit(float(np.sqrt(np.mean(frame.astype(np.float32) ** 2))) / 32768.0)
 
                 if recording_mode in ('voice_activity_detection', 'continuous'):

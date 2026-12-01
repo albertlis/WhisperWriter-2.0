@@ -263,6 +263,7 @@ class WhisperWriterApp(QObject):
 
             raw_result = result
             llm_applied = False
+            reviewed_by_user = False
             if not result.strip():
                 ConfigManager.console_print(
                     "Empty transcription, nothing to review or save."
@@ -343,27 +344,26 @@ class WhisperWriterApp(QObject):
                         ConfigManager.console_print(
                             "Warning: No system message found, using original transcription"
                         )
-                        return result
-
-                    ConfigManager.console_print(
-                        f"Final system message being sent to LLM: {system_message}"
-                    )
-                    processed_result = self.llm_processor.process_text(
-                        result, system_message
-                    )
-                    if processed_result:
-                        result = processed_result.strip()
-                        llm_applied = True
                     else:
                         ConfigManager.console_print(
-                            "LLM processing failed, using original transcription"
+                            f"Final system message being sent to LLM: {system_message}"
                         )
+                        processed_result = self.llm_processor.process_text(
+                            result, system_message
+                        )
+                        if processed_result:
+                            result = processed_result.strip()
+                            llm_applied = True
+                        else:
+                            ConfigManager.console_print(
+                                "LLM processing failed, using original transcription"
+                            )
 
                 except Exception as e:
                     ConfigManager.console_print(
                         f"Error processing text through LLM: {str(e)}"
                     )
-                    return result
+                    ConfigManager.console_print("Using original transcription")
 
             # Review shows the final text (after LLM, if any).
             if ConfigManager.get_config_value("training_data", "review_before_paste"):
@@ -388,12 +388,17 @@ class WhisperWriterApp(QObject):
                     ConfigManager.console_print("Review cancelled, nothing typed.")
                     return
                 result = reviewed
+                reviewed_by_user = True
 
-            # LLM output is not valid ground truth for the recorded audio — skip it.
+            ConfigManager.console_print(f"Final text: {result}")
+
+            # Ground truth = text matching the recorded audio. Unreviewed LLM output
+            # is not valid ground truth, so skip it. Text the user accepted/edited in
+            # the review dialog is user-verified, so save it even if the LLM ran.
             if (
                 ConfigManager.get_config_value("training_data", "save_recordings")
                 and self.result_thread
-                and not llm_applied
+                and (reviewed_by_user or not llm_applied)
             ):
                 dataset_recorder.save_sample(
                     self.result_thread.last_audio,

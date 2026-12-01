@@ -38,7 +38,7 @@ hotkey chord fires
 |------|------|
 | `main.py` | `WhisperWriterApp(QObject)` — orchestrator, system tray, `on_transcription_complete`, `handle_text_cleanup` |
 | `key_listener.py` | `KeyListener` + `KeyChord` — `PynputBackend` (Windows default) / `EvdevBackend` (Linux). `KeyChord.update()` handles debouncing and hold-vs-press semantics. |
-| `result_thread.py` | `ResultThread(QThread)` — mic via `sounddevice`, VAD via `webrtcvad` (aggressiveness=2, 30ms frames, 0.15s initial skip hardcoded), emits `resultSignal` |
+| `result_thread.py` | `ResultThread(QThread)` — mic via `sounddevice`, VAD via `webrtcvad` (aggressiveness=2, 30ms frames, 0.3s zero-padding prepended to every recording; mic stream is opened per recording — never persistent, Bluetooth headsets must leave HFP when idle; media pause runs in a thread after the stream opens), emits `resultSignal` |
 | `transcription.py` | `transcribe()` — local (`faster-whisper`/`vosk`) or API (`openai`/`deepgram`/`groq`), then `post_process_transcription()` |
 | `llm_processor.py` | `LLMProcessor` — `claude`/`chatgpt`/`gemini`/`groq`/`ollama`. See Gotchas §3. |
 | `utils.py` | `ConfigManager` singleton — schema defaults from `src/config_schema.yaml`, deep-merged with user `src/config.yaml`. `initialize()` must be called once; `get_config_value('section', 'key')`. |
