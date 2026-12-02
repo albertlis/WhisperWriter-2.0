@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.3.0](https://github.com/albertlis/WhisperWriter-2.0/compare/v0.2.0...v0.3.0) (2026-12-02)
+
+
+### Features
+
+* release automation, contributing guide and demo video ([619c401](https://github.com/albertlis/WhisperWriter-2.0/commit/619c401f1d7e829691dab661154772d67ef7d394))
+* **review:** playback speed in the review dialog, default 1.8x ([ff88271](https://github.com/albertlis/WhisperWriter-2.0/commit/ff8827165ab55d3996fb4a0a3debbc20339ee720))
+* **training:** one-command train.ps1, measured batch size, faster prep ([433b09e](https://github.com/albertlis/WhisperWriter-2.0/commit/433b09e9a6381b162accd3870176b1f49d779041))
+
+
+### Bug Fixes
+
+* **recording:** shorten mic start window, log final reviewed text ([1bafd79](https://github.com/albertlis/WhisperWriter-2.0/commit/1bafd79a5f9f83d03066ae417c57b29ba6cb31c7))
+
 ## [Unreleased] - fork by albert.lis, 2026-06-18 → 2026-09-29
 
 ### Added
