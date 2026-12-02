@@ -101,6 +101,8 @@ Enable in **Training** settings (`training_data` → `review_before_paste`). Aft
 
 The dialog also provides a playback slider, seek buttons (±`review_seek_seconds`, default 5 s), and a time label. Text is editable before accepting.
 
+The speed button shows the current playback speed (default `1.8×`). Each click cycles through `1.0×`, `1.25×`, `1.5×`, `1.8×`, `2.0×`, `2.5×` and back to `1.0×`. Pitch is preserved. The last speed you pick is saved to `review_playback_speed` in `config.yaml`. The slider, seek buttons and time label always work in seconds of the original recording, whatever the speed.
+
 ## Find and replace
 
 ### Text mode (`.txt`)

@@ -314,6 +314,10 @@ training_data:
     value: 5
     type: int
     description: "Jump size in seconds for the rewind/forward buttons in the review window."
+  review_playback_speed:
+    value: 1.8
+    type: float
+    description: "Playback speed of the review window; the last speed you pick is saved here. Pitch is preserved."
   output_dir:
     value: "training_data"
     type: str
