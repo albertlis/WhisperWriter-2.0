@@ -102,6 +102,7 @@ model_options:
         - float32
         - float16
         - int8
+        - int8_float16
     condition_on_previous_text:
       value: true
       type: bool
