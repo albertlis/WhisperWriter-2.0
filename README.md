@@ -14,8 +14,8 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-E34F26?style=for-the-badge" alt="GPL-3.0">
 </p>
 <p>
-  <img src="https://img.shields.io/github/stars/albertlis/open-writer-2.0?style=flat-square&color=6D5DFC" alt="stars">
-  <img src="https://img.shields.io/github/last-commit/albertlis/open-writer-2.0?style=flat-square&color=1FB6FF" alt="last commit">
+  <img src="https://img.shields.io/github/stars/albertlis/WhisperWriter-2.0?style=flat-square&color=6D5DFC" alt="stars">
+  <img src="https://img.shields.io/github/last-commit/albertlis/WhisperWriter-2.0?style=flat-square&color=1FB6FF" alt="last commit">
   <img src="https://img.shields.io/badge/startup-~6s-brightgreen?style=flat-square" alt="startup">
 </p>
 <p>
@@ -116,8 +116,8 @@ flowchart LR
 ## 🚀 Quick start
 
 ```powershell
-git clone https://github.com/albertlis/open-writer-2.0.git
-cd open-writer-2.0
+git clone https://github.com/albertlis/WhisperWriter-2.0.git
+cd WhisperWriter-2.0
 uv sync --extra local
 .\start.bat            # or: uv run --extra local python run.py
 ```
