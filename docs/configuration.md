@@ -146,6 +146,7 @@ Controls the built-in dataset recorder. Requires separate training setup — see
 | `save_recordings` | bool | `false` | Save each recording (FLAC) and its transcription to the training dataset. |
 | `review_before_paste` | bool | `false` | Show an editable review window before typing. **Enter** accepts, **Shift+Enter** adds newline, **Esc** cancels. |
 | `review_seek_seconds` | int | `5` | Jump size (seconds) for rewind/forward buttons in the review window. |
+| `review_playback_speed` | float | `1.8` | Playback speed of the review window; the last speed you pick is saved here. Pitch is preserved. |
 | `output_dir` | str | `training_data` | Dataset folder (relative to project root). Contains `audio/` and `metadata.jsonl`. |
 
 ---

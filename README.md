@@ -69,6 +69,7 @@ Supported providers: Claude, ChatGPT, Gemini, Groq and Ollama.
 ### ✍️ Review before paste
 Check and fix the transcript before it is typed. Built for **collecting clean training data**: whatever you correct is saved as the label next to the audio.
 Listen back while you edit: **play / pause**, **seek ±N s** and a **scrub slider** take you to the exact word you misspoke.
+Playback starts at **1.8×** (pitch preserved). The speed button cycles 1.0× to 2.5× and remembers your pick.
 <kbd>Enter</kbd> accept · <kbd>Esc</kbd> cancel · <kbd>Ctrl</kbd>+<kbd>Space</kbd> play
 
 </td>

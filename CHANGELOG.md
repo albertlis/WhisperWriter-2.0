@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - **Training data capture** — `training_data.save_recordings` saves every transcription as FLAC + `metadata.jsonl` (HuggingFace `audiofolder` compatible). Fields: `file_name`, `text`, `text_asr`, `duration`, `model`, `edited`, `ts`. LLM-processed output is excluded (not ground truth).
 - **Review dialog with audio playback** — `training_data.review_before_paste` shows an editable dialog before typing. Includes seek slider, position readout, and configurable seek step (`review_seek_seconds`). Corrections set `edited: true` in the dataset.
+- **Review dialog playback speed** — speed button in the review window (presets 1.0×–2.5×, default 1.8×, pitch preserved). The last speed you pick is saved to `training_data.review_playback_speed`.
 - **LoRA fine-tuning sub-project** (`training/`) — separate venv, `Seq2SeqTrainer` + PEFT LoRA on `openai/whisper-large-v3-turbo`, export to CTranslate2 via `export_ct2.py`. See `training/README.md` for measured results.
 - **Single-instance lock** — named Win32 mutex prevents two instances binding the same hotkeys. Released cleanly before in-app restart.
 - **DESIGN.md** — colour tokens and UI rules for contributors.

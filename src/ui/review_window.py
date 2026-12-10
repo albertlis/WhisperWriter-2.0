@@ -3,13 +3,18 @@
 Enter accepts, Shift+Enter inserts a newline, Esc cancels (nothing typed, nothing saved).
 """
 
+import atexit
+import contextlib
+import os
 import sys
+import tempfile
 import time
+from pathlib import Path
 from typing import override
 
 import numpy as np
-import sounddevice as sd
-from PyQt6.QtCore import Qt, QRectF, QTimer
+from PyQt6.QtCore import QEvent, QCoreApplication, Qt, QRectF, QTimer, QUrl
+from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PyQt6.QtGui import (
     QColor,
     QBrush,
@@ -31,6 +36,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ui.review_audio import build_wav, next_speed, read_speed
 from utils import ConfigManager
 
 _RADIUS = 18
@@ -68,6 +74,9 @@ QSlider::handle:horizontal {
     background: #E8E6E1; width: 12px; height: 12px; margin: -4px 0; border-radius: 6px;
 }
 QSlider::handle:horizontal:hover { background: #FFFFFF; }
+QPushButton:disabled { color: #8C8F96; }
+QSlider::sub-page:horizontal:disabled { background: #8C8F96; }
+QSlider::handle:horizontal:disabled { background: #8C8F96; }
 QLabel#timeLabel { color: #8C8F96; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 9pt; }
 """
 
@@ -93,6 +102,22 @@ def _read_seek_step() -> float:
     if not isinstance(raw, (int, float)) or isinstance(raw, bool) or raw <= 0:
         return _SEEK_FALLBACK
     return float(raw)
+
+
+def _remove_quietly(path: str) -> None:
+    """Delete a temp WAV; a file that is already gone is not an error."""
+    with contextlib.suppress(OSError):
+        os.remove(path)
+
+
+def _remove_stale_wavs() -> None:
+    """Delete wwllm_review_*.wav orphans from earlier runs (dialogs never overlap, see _reviewing in main.py)."""
+    try:
+        for stale in Path(tempfile.gettempdir()).glob("wwllm_review_*.wav"):
+            _remove_quietly(str(stale))
+    except OSError:
+        pass
+
 
 _HINT = (
     '<span style="color:#C9C7C2;">Enter</span>'
@@ -205,14 +230,16 @@ class ReviewDialog(QDialog):
     play_btn: QPushButton | None
     _audio: np.ndarray | None
     stop_btn: QPushButton | None
+    speed_btn: QPushButton | None
     slider: QSlider | None
     time_label: QLabel | None
     _pos_timer: QTimer
     _sample_rate: int
-    _play_gen: int
     _seek_step: float
-    _offset: float  # seconds of the recording already played back
-    _started: float | None  # monotonic clock at the last play(), None while not playing
+    _speed: float
+    _wav_path: str | None
+    _audio_out: QAudioOutput | None
+    _player: QMediaPlayer | None
 
     def __init__(
         self, text: str, audio: np.ndarray | None = None, sample_rate: int = 16000
@@ -220,12 +247,15 @@ class ReviewDialog(QDialog):
         super().__init__()
         self._audio = audio
         self._sample_rate = sample_rate
-        self._play_gen = 0
         # Odczyt w __init__, nie przy każdym kliknięciu: etykieta przycisku i skok
         # muszą pokazywać tę samą liczbę przez całe życie okna.
         self._seek_step = _read_seek_step()
-        self._offset = 0.0
-        self._started = None
+        self._speed = read_speed(
+            ConfigManager.get_config_value("training_data", "review_playback_speed")
+        )
+        self._wav_path = None
+        self._audio_out = None
+        self._player = None
         self.setWindowTitle("Review transcription")
         self.setWindowFlags(
             Qt.WindowType.Dialog
@@ -261,6 +291,7 @@ class ReviewDialog(QDialog):
 
         self.play_btn = None
         self.stop_btn = None
+        self.speed_btn = None
         self.slider = None
         self.time_label = None
         if audio is not None and len(audio) > 0:
@@ -270,6 +301,10 @@ class ReviewDialog(QDialog):
             label = f"{step:g}" if step % 1 else f"{int(step)}"
             back_btn = QPushButton(f"−{label} s")
             fwd_btn = QPushButton(f"+{label} s")
+            speed_btn = QPushButton(f"{self._speed:g}×")
+            speed_btn.setFixedWidth(64)
+            speed_btn.setToolTip("Prędkość odtwarzania")
+            self.speed_btn = speed_btn
 
             self.slider = QSlider(Qt.Orientation.Horizontal)
             self.slider.setRange(0, int(self._duration() * 1000))
@@ -280,6 +315,15 @@ class ReviewDialog(QDialog):
             _ = self.slider.actionTriggered.connect(self._on_slider_action)
             self.time_label = QLabel()
             self.time_label.setObjectName("timeLabel")
+            self._setup_player()
+            if self._player is None:
+                # No playback (temp WAV failed): controls stay visible but inert.
+                self.play_btn.setEnabled(False)
+                self.play_btn.setToolTip("Odtwarzanie niedostępne")
+                back_btn.setEnabled(False)
+                fwd_btn.setEnabled(False)
+                speed_btn.setEnabled(False)
+                self.slider.setEnabled(False)
             self._update_position()
 
             controls = QHBoxLayout()
@@ -289,6 +333,7 @@ class ReviewDialog(QDialog):
                 (back_btn, lambda: self._seek(-self._seek_step)),
                 (self.slider, None),
                 (fwd_btn, lambda: self._seek(self._seek_step)),
+                (speed_btn, self._on_speed_clicked),
                 (self.time_label, None),
             ):
                 # NoFocus: a control must never steal focus from the editor, or Enter would
@@ -317,12 +362,72 @@ class ReviewDialog(QDialog):
     def _duration(self) -> float:
         return 0.0 if self._audio is None else len(self._audio) / self._sample_rate
 
+    def _setup_player(self) -> None:
+        """QMediaPlayer over a temp WAV file, removed in release_player.
+
+        QBuffer does not work here: on the ffmpeg backend a WAV read from a QIODevice is
+        InvalidMedia ("Could not open file"), with or without a ".wav" URL hint (measured).
+        So the audio goes to %TEMP% for the life of the dialog. Output and path are
+        attributes so they outlive this method.
+        """
+        assert self._audio is not None
+        _remove_stale_wavs()
+        path = ""
+        try:
+            fd, path = tempfile.mkstemp(prefix="wwllm_review_", suffix=".wav")
+            # os.fdopen owns fd: its with-block closes fd even when the write raises.
+            with os.fdopen(fd, "wb") as f:
+                _ = f.write(build_wav(self._audio, self._sample_rate))
+        except OSError as e:
+            if path:
+                _remove_quietly(path)  # drop the half-written temp WAV
+            ConfigManager.console_print(f"Playback unavailable, temp WAV failed: {e}")
+            return
+        self._wav_path = path
+        # atexit covers only normal interpreter shutdown; after a crash/kill the stale sweep
+        # in _remove_stale_wavs removes the file at the next dialog.
+        _ = atexit.register(_remove_quietly, path)
+        self._audio_out = QAudioOutput(self)
+        self._player = QMediaPlayer(self)
+        self._player.setAudioOutput(self._audio_out)
+        self._player.setSource(QUrl.fromLocalFile(path))
+        if (
+            self._player.pitchCompensationAvailability()
+            == QMediaPlayer.PitchCompensationAvailability.Unavailable
+        ):
+            ConfigManager.console_print(
+                "Playback: pitch compensation unavailable, playing without it"
+            )
+        else:
+            self._player.setPitchCompensation(True)
+        _ = self._player.errorOccurred.connect(self._on_player_error)
+        _ = self._player.mediaStatusChanged.connect(self._on_media_status)
+        self._apply_speed(self._speed)
+
+    def _apply_speed(self, speed: float) -> None:
+        if self._player is not None:
+            self._player.setPlaybackRate(speed)
+
+    def _on_speed_clicked(self) -> None:
+        """Advance to the next preset, apply it live (position kept) and persist it."""
+        self._speed = next_speed(self._speed)
+        self._apply_speed(self._speed)
+        if self.speed_btn is not None:
+            self.speed_btn.setText(f"{self._speed:g}×")
+        try:
+            ConfigManager.set_config_value(
+                self._speed, "training_data", "review_playback_speed"
+            )
+            ConfigManager.save_config()
+        except Exception as e:
+            # A failed save must not take down the dialog holding the transcription.
+            ConfigManager.console_print(f"Review playback speed not saved: {e}")
+
     def _position(self) -> float:
-        """Current playhead in seconds (wall clock since the last play, see toggle_play)."""
-        pos = self._offset
-        if self._started is not None:
-            pos += time.monotonic() - self._started
-        return min(pos, self._duration())
+        """Playhead in seconds; slider, labels and seek steps all use original-recording seconds."""
+        if self._player is None:
+            return 0.0
+        return min(self._player.position() / 1000, self._duration())
 
     def _update_position(self) -> None:
         if self.slider is None or self.time_label is None:
@@ -337,7 +442,7 @@ class ReviewDialog(QDialog):
 
     def _seek_to_slider(self) -> None:
         if self.slider is not None:
-            self._seek(self.slider.value() / 1000 - self._position())
+            self._set_position(self.slider.value() / 1000)
 
     def _on_slider_action(self, action: int) -> None:
         """Groove click, wheel, arrows, Home/End: seek now — nothing else would, and the
@@ -347,7 +452,7 @@ class ReviewDialog(QDialog):
         if action == QSlider.SliderAction.SliderMove.value and self.slider.isSliderDown():
             return
         # sliderPosition() already holds the target; value() is applied only after this signal
-        self._seek(self.slider.sliderPosition() / 1000 - self._position())
+        self._set_position(self.slider.sliderPosition() / 1000)
 
     def _fit_editor(self) -> None:
         """Grow/shrink the editor with its text; past the cap the editor scrolls instead."""
@@ -387,86 +492,42 @@ class ReviewDialog(QDialog):
         painter.drawPath(path)
 
     def toggle_play(self) -> None:
-        """Start playback, or pause it — resuming continues where the pause left off.
-
-        sounddevice has no pause, so "resume" is a fresh play() of the remaining slice.
-        The position is tracked as wall-clock time since the last start rather than by
-        polling the stream: a few ms of drift per pause is invisible without a seek bar.
-        """
-        if self.play_btn is None or self._audio is None:
+        """Start playback, or pause it — resuming continues where the pause left off."""
+        if self.play_btn is None or self._player is None:
             return
         try:
-            if self._started is not None:
-                sd.stop()
-                self._offset += time.monotonic() - self._started
-                self._started = None
-                self._play_gen += 1  # the pending end-of-playback timer is now stale
+            if self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+                self._player.pause()
                 self.play_btn.setText(_PLAY_LABEL)
                 return
-
-            self._play_from_offset()
+            self._player.play()
+            self.play_btn.setText(_PAUSE_LABEL)
         except Exception as e:
             # No output device must not take down the dialog holding the transcription.
             ConfigManager.console_print(f"Playback failed: {e}")
             self.stop_play()
 
-    def _play_from_offset(self) -> None:
-        """Play the slice starting at `self._offset`. Caller guarantees audio exists."""
-        assert self._audio is not None and self.play_btn is not None
-        start = int(self._offset * self._sample_rate)
-        if start >= len(self._audio):  # finished earlier — replay from the top
-            self._offset = 0.0
-            start = 0
-        remaining = self._audio[start:]
-        sd.play(remaining, self._sample_rate)
-        self._started = time.monotonic()
-        self.play_btn.setText(_PAUSE_LABEL)
-        # ponytail: a timer instead of sd.wait() — waiting would block the dialog's
-        # event loop. singleShot cannot be cancelled, so a timer left over from an
-        # aborted playback would reset the label mid-replay; the generation counter
-        # makes it a no-op.
-        self._play_gen += 1
-        gen = self._play_gen
-        ms = int(len(remaining) / self._sample_rate * 1000) + 100
-        QTimer.singleShot(ms, lambda: self._on_playback_end(gen))
+    def _set_position(self, seconds: float) -> None:
+        """Move the playhead to `seconds` of the original recording.
 
-    def _seek(self, delta: float) -> None:
-        """Move the playhead by `delta` seconds, clamped to the recording.
-
-        Clamping matters on both ends: a negative offset would index the array from the
-        back, playing the tail instead of the head. Past the end there is nothing left
-        to play at all — parking the playhead just short of it would emit a ~10 ms
-        click and then rewind anyway, so seeking past the end simply ends playback.
+        Past the end there is nothing left to play: seeking there simply ends playback
+        (stop rewinds to 0) instead of parking the playhead at the very end.
         """
-        if self._audio is None:
+        if self._player is None:
             return
-        duration = len(self._audio) / self._sample_rate
-        started = self._started
-        was_playing = started is not None
-        if started is not None:
-            sd.stop()
-            self._offset += time.monotonic() - started
-            self._started = None
-        target = max(self._offset + delta, 0.0)
-        self._play_gen += 1  # any pending end-of-playback timer is now stale
-        if target >= duration:
-            # Krótkie nagranie i jeden klik ⏩ wystarczą, żeby tu wejść.
+        if seconds >= self._duration():
             self.stop_play()
             return
-        self._offset = target
-        if was_playing:
-            try:
-                self._play_from_offset()
-            except Exception as e:
-                ConfigManager.console_print(f"Playback failed: {e}")
-                self.stop_play()
+        self._player.setPosition(int(max(seconds, 0.0) * 1000))
+
+    def _seek(self, delta: float) -> None:
+        """Move the playhead by `delta` seconds of the original recording, clamped at 0."""
+        self._set_position(self._position() + delta)
 
     def stop_play(self) -> None:
         """Stop playback and rewind, so the next play starts from the beginning."""
-        sd.stop()
-        self._started = None
-        self._offset = 0.0
-        self._play_gen += 1
+        if self._player is not None:
+            self._player.stop()
         if self.play_btn is not None:
             try:
                 self.play_btn.setText(_PLAY_LABEL)
@@ -475,9 +536,43 @@ class ReviewDialog(QDialog):
                 # stopping the sound is all that is left to do.
                 pass
 
-    def _on_playback_end(self, gen: int) -> None:
-        if gen == self._play_gen:
-            self.stop_play()
+    def _on_media_status(self, status: QMediaPlayer.MediaStatus) -> None:
+        if status == QMediaPlayer.MediaStatus.EndOfMedia and self._player is not None:
+            self._player.setPosition(0)
+            if self.play_btn is not None:
+                self.play_btn.setText(_PLAY_LABEL)
+
+    def _on_player_error(self, _error: QMediaPlayer.Error, message: str) -> None:
+        # A playback failure must not take the dialog down; the text is what matters.
+        ConfigManager.console_print(f"Playback failed: {message}")
+        if self.play_btn is not None:
+            self.play_btn.setText(_PLAY_LABEL)
+
+    def release_player(self) -> None:
+        """Release the audio device: stop, drop the source, delete player and output.
+
+        Runs on every exit path of get_text. Bluetooth headsets stay in HFP while an
+        output stream is open, so pausing is not enough — the player must be deleted.
+        """
+        if self._player is None:
+            return
+        self._pos_timer.stop()
+        self._player.stop()
+        self._player.setSource(QUrl())  # drops the file handle before the remove below
+        self._player.deleteLater()
+        if self._audio_out is not None:
+            self._audio_out.deleteLater()
+        # Run the deferred deletes now: the player's backend holds the WAV open until then,
+        # and Windows refuses os.remove on an open file.
+        _ = QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        if self._wav_path is not None:
+            try:
+                os.remove(self._wav_path)
+            except OSError as e:
+                ConfigManager.console_print(f"Review temp WAV not removed: {e}")
+        self._player = None
+        self._audio_out = None
+        self._wav_path = None
 
     @staticmethod
     def get_text(
@@ -494,11 +589,10 @@ class ReviewDialog(QDialog):
         dialog.editor.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
 
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
-        # One stop for every exit path (Enter, Esc, close) — exec() returns on all of them.
-        # stop_play() rather than sd.stop(): it also bumps the generation counter, so the
-        # pending end-of-playback timer becomes a no-op instead of firing at a dialog
-        # whose buttons Qt has already destroyed.
-        dialog.stop_play()
+        # One release for every exit path (Enter, Esc, close) — exec() returns on all of them.
+        # The player is deleted before the dialog, so no end-of-media callback can fire
+        # at a dialog whose buttons Qt has already destroyed.
+        dialog.release_player()
         result = dialog.editor.toPlainText().strip() if accepted else None
         # hide() before returning: the caller types into the app underneath, and it only
         # regains focus once this topmost window is actually gone. deleteLater() alone
