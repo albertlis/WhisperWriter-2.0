@@ -17,7 +17,7 @@ Blackwell sm_120). If `False`, training will not run usefully.
 
 ```powershell
 cd training
-.\train.ps1
+uv run python train.py
 ```
 
 That is all. The script:
@@ -31,21 +31,27 @@ That is all. The script:
 Restart the app afterwards. Takes ~1 h on an RTX 5080. **Do not dictate while it runs** —
 new recordings change the train/test split.
 
-Options (all optional):
+Options (all optional, full help: `uv run python train.py --help`):
 
 | option | default | meaning |
 |---|---|---|
-| `-Epochs` | `3` | training epochs |
-| `-Lr` | `2e-4` | learning rate — see Lessons learned before raising it |
-| `-BaseModelDir` | `..\models\turbo` | base CTranslate2 model used as baseline |
-| `-OutputDir` | `..\models\turbo-ft-<date>` | export destination |
-| `-SkipTrain` | off | reuse existing `out/best`, only export + measure |
-| `-NoSwitch` | off | leave `src/config.yaml` untouched |
+| `--epochs` | `3` | training epochs |
+| `--lr` | `2e-4` | learning rate — see Lessons learned before raising it |
+| `--base-model-dir` | `../models/turbo` | base CTranslate2 model used as baseline |
+| `--output-dir` | `../models/turbo-ft-<date-time>` | export destination; an existing dir is replaced only if it contains `model.bin` |
+| `--skip-train` | off | reuse existing `out/best`, only export + measure |
+| `--quick` | off | skip BASELINE, FINE-TUNED, BOOTSTRAP and TERM HITS |
+| `--no-switch` | off | leave `src/config.yaml` untouched |
 
-Long runs: start detached so the job survives a closed terminal and log to a file:
+Preflight checks (output dir, `out/best`, base model dir, `model_path` line in config) run before
+training starts, so a bad path fails in seconds, not after an hour. A failing step stops the run,
+prints which step failed, exits with its exit code, and leaves `src/config.yaml` untouched.
+
+Long runs: start detached so the job survives a closed terminal and log to a file
+(run from `training/`; `Start-Process` uses the current directory):
 
 ```powershell
-Start-Process powershell -ArgumentList '-File','train.ps1' -RedirectStandardOutput train.log -RedirectStandardError train.err -WindowStyle Hidden
+Start-Process uv -ArgumentList 'run','python','train.py' -RedirectStandardOutput train.log -RedirectStandardError train.err -WindowStyle Hidden
 ```
 
 Want to roll back? Set `model_path` in `src/config.yaml` back to the previous model.
@@ -169,7 +175,7 @@ FFmpeg on Windows. Pin `<4.0` in `pyproject.toml` to avoid this dependency.
 **Measure baseline and fine-tuned model in a single pass.**
 Without a timestamp cutoff the dataset grows with every recording, changing
 `train_test_split`. The same sample can move from test to train between two runs.
-`train.ps1` does this — use it to guarantee both measurements use the same split.
+`train.py` does this — use it to guarantee both measurements use the same split.
 
 **WER aggregates too slowly to answer "does it know the terms?"**
 A proper noun counts the same as a function word and disappears in the mean. Use

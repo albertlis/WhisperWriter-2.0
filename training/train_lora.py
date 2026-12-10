@@ -8,6 +8,7 @@ Adapter is saved to out/best. Run export_ct2.py afterwards to convert to faster-
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import os
 import time
 from dataclasses import dataclass
@@ -24,7 +25,10 @@ from transformers import (
     WhisperProcessor,
 )
 
-from data import load_splits
+from data import load_splits, log
+
+# Dump all thread stacks to stderr every 5 min: shows where a silent run is stuck.
+faulthandler.dump_traceback_later(300, repeat=True)
 
 BASE_MODEL = "openai/whisper-large-v3-turbo"
 OUT = Path(__file__).resolve().parent / "out"
@@ -64,6 +68,7 @@ class DataCollatorSpeechSeq2SeqWithPadding:
 
 
 def main() -> None:
+    log(f"script start, heavy imports loaded, torch {torch.__version__}")
     ap = argparse.ArgumentParser()
     ap.add_argument("--epochs", type=float, default=3.0)
     ap.add_argument("--rank", type=int, default=32)
@@ -99,6 +104,10 @@ def main() -> None:
     )
     args = ap.parse_args()
 
+    if torch.cuda.is_available():
+        log(f"CUDA device: {torch.cuda.get_device_name(0)}")
+    else:
+        log("WARNING: torch.cuda.is_available() is False - no CUDA device")
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     # Windows does not OOM when VRAM is full — the driver silently spills to shared host
@@ -106,12 +115,15 @@ def main() -> None:
     # VRAM (minus headroom for cuDNN workspaces) turns that silent spill into a real OOM.
     free, total = torch.cuda.mem_get_info()
     torch.cuda.set_per_process_memory_fraction((free - 768 * 2**20) / total)
-    print(f"[vram] {free / 2**30:.1f} GiB free of {total / 2**30:.1f} GiB — allocator capped there")
+    log(f"[vram] {free / 2**30:.1f} GiB free of {total / 2**30:.1f} GiB — allocator capped there")
 
+    log("processor load start")
     processor = WhisperProcessor.from_pretrained(
         BASE_MODEL, language="polish", task="transcribe"
     )
+    log("processor load done")
     splits = load_splits()
+    log("data load done: " + ", ".join(f"{k} {len(v)}" for k, v in splits.items()))
 
     def prepare(batch: dict[str, Any]) -> dict[str, Any]:
         audio = batch["audio"]
@@ -124,6 +136,7 @@ def main() -> None:
 
     # writer_batch_size: the default 1000 keeps ~3 GB of mel in RAM before flushing to
     # Arrow (128 channels × 3000 frames per sample). At 50 the buffer drops to ~150 MB.
+    log("feature extraction start")
     splits = splits.map(
         prepare,
         remove_columns=splits["train"].column_names,
@@ -132,6 +145,7 @@ def main() -> None:
         num_proc=min(6, os.cpu_count() or 1),
         writer_batch_size=50,
     )
+    log("feature extraction done")
 
     before = {k: len(v) for k, v in splits.items()}
     splits = splits.filter(lambda r: len(r["labels"]) <= MAX_LABEL_TOKENS)
@@ -142,9 +156,11 @@ def main() -> None:
     # Explicit fp32: transformers picks torch_dtype from the checkpoint config by default,
     # and large-v3-turbo has float16 there — autocast then passes fp32 to fp16 weights
     # and the encoder conv fails on a type mismatch. Mixed precision is handled by bf16=True.
+    log("model load start")
     model = WhisperForConditionalGeneration.from_pretrained(
         BASE_MODEL, dtype=torch.float32, attn_implementation="sdpa"
     )
+    log("model load done")
     model.config.forced_decoder_ids = None
     model.config.suppress_tokens = []
     model.generation_config.language = "polish"
@@ -165,8 +181,11 @@ def main() -> None:
     # gradient_checkpointing + PEFT: encoder input must require grad,
     # otherwise backward has nothing to hook into and loss does not decrease.
     model.enable_input_require_grads()
+    log("LoRA wrapped")
 
+    log("WER metric load start")
     metric = evaluate.load("wer")
+    log("WER metric load done")
 
     def compute_metrics(pred: Any) -> dict[str, float]:
         label_ids = pred.label_ids.copy()
@@ -219,7 +238,11 @@ def main() -> None:
         ),
         compute_metrics=compute_metrics,
     )
+    log("Trainer created")
 
+    # Stack dumps while CUDA/dataloader threads run crashed the process (0xC0000005).
+    faulthandler.cancel_dump_traceback_later()
+    log("train start")
     t0 = time.perf_counter()
     trainer.train()
     if args.probe:

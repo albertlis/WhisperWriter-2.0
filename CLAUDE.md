@@ -121,7 +121,7 @@ repeating paths already proven dead ends.
 | file | role |
 |------|------|
 | `data.py` | train/validation/test split, deterministic, no time-based cutoff |
-| `train.ps1` | entry point: train + export + baseline vs model + bootstrap + term hits + switch `config.yaml` |
+| `train.py` | entry point: train + export + baseline vs model + bootstrap + term hits + switch `config.yaml` |
 | `term_hits.py` | proper-noun hit count — the only metric that answers "does it know the terms" |
 | `eval_wer.py` | WER via faster-whisper; `--prompt auto`, `--dump` |
 | `train_lora.py` | `Seq2SeqTrainer` + PEFT LoRA on `openai/whisper-large-v3-turbo` |
@@ -134,7 +134,7 @@ repeating paths already proven dead ends.
    so dictating while working on training changes `N` and with it the `train_test_split`. The
    same sample can move from the test set to the train set between two measurements. The
    time-based cutoff was removed on request, so **baseline and model must be measured in a
-   single pass** (`train.ps1`), without dictating in between. The sample count is printed
+   single pass** (`train.py`), without dictating in between. The sample count is printed
    at each measurement — if it differs between the two, the comparison is invalid.
 2. **`initial_prompt` with a term list is harmful.** Whisper treats the prompt as stylistic
    context to imitate, not as a vocabulary hint. A comma-separated list teaches it to generate
@@ -161,7 +161,7 @@ repeating paths already proven dead ends.
 10. **The Trainer's `eval_wer` metric (~0.18) and WER from `eval_wer.py` (~0.06) are different
     pipelines.** The former serves only for checkpoint selection. Comparing them leads to a
     false conclusion of catastrophic degradation.
-11. **Run training via `Start-Process`** (detached process). Claude Code background tasks are
+11. **Run training via `Start-Process uv -ArgumentList 'run','python','train.py' ...`** (detached process, see `training/README.md`). Claude Code background tasks are
     killed under low system memory and die with the session.
 
 ### Using a trained model
