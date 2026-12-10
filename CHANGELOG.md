@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.3.0](https://github.com/albertlis/WhisperWriter-2.0/compare/v0.2.0...v0.3.0) (2026-12-10)
+
+
+### Features
+
+* **config:** allow int8_float16 compute type for local Whisper ([22fc2a6](https://github.com/albertlis/WhisperWriter-2.0/commit/22fc2a63e34ccfcda1ebff522ff779dddbf795b8))
+* release automation, contributing guide and demo video ([619c401](https://github.com/albertlis/WhisperWriter-2.0/commit/619c401f1d7e829691dab661154772d67ef7d394))
+* **review:** playback speed in the review dialog, default 1.8x ([ff88271](https://github.com/albertlis/WhisperWriter-2.0/commit/ff8827165ab55d3996fb4a0a3debbc20339ee720))
+* **training:** one-command train.ps1, measured batch size, faster prep ([433b09e](https://github.com/albertlis/WhisperWriter-2.0/commit/433b09e9a6381b162accd3870176b1f49d779041))
+* **training:** replace train.ps1 with train.py, add progress logging ([482b9b1](https://github.com/albertlis/WhisperWriter-2.0/commit/482b9b17f9754b6a0509ac81da7d9e1ccd0f515f))
+
+
+### Bug Fixes
+
+* local model_path folder picker, ship cuBLAS, require --extra local ([54761a1](https://github.com/albertlis/WhisperWriter-2.0/commit/54761a1eea707390e3030f6a1fc3cb32c3efd24f))
+* **recording:** shorten mic start window, log final reviewed text ([1bafd79](https://github.com/albertlis/WhisperWriter-2.0/commit/1bafd79a5f9f83d03066ae417c57b29ba6cb31c7))
+
+
+### Documentation
+
+* **readme:** update repo links after move to WhisperWriter-2.0 ([0bdf995](https://github.com/albertlis/WhisperWriter-2.0/commit/0bdf995e2bb880e7e7ab89a2a2afc088b3a70913))
+
 ## [Unreleased] - fork by albert.lis, 2026-06-18 → 2026-09-29
 
 ### Added
